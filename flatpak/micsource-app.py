@@ -11,7 +11,9 @@ The main window is intentionally one page:
     input level bar fed by the background service's metering)
   * One Start/Stop button for the background service (the only audio pump)
   * Connected-device selection
-  * Wireless debugging, collapsed until needed
+  * A state-driven Wi-Fi connection flow: a primary Connect action shows an
+    in-window QR to scan from Android's Wireless debugging settings, with
+    manual pairing/connection entry kept as a secondary fallback
   * A link to the Android APK on the latest GitHub release
 
 The APK is no longer built or installed from the host: GitHub Actions
@@ -19,6 +21,7 @@ publishes it as a release asset. The header menu opens Preferences
 (auto-start, GNOME tile, tray, audio routing) and About.
 """
 import configparser
+import io
 import os
 import re
 import shutil
@@ -34,12 +37,17 @@ from micsource_adb import (
     server_port_error,
     validate_server_port,
 )
+from micsource_pairing import (
+    PairingState,
+    make_pairing_material,
+)
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Adw, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402
 
 APP_TITLE = "MicSource"
 SYSTEMD_UNIT = "micsource.service"
@@ -290,6 +298,15 @@ class MicSourceApp(Adw.Application):
         self.entry_connect_address = None
         self.device_dropdown = None
         self.device_choices = []
+        # State-driven connection flow (Phase 3): primary Connect action shows
+        # an in-window QR while pairing; manual entry is a secondary fallback.
+        self._pair_state = PairingState.IDLE
+        self._pair_gen = 0            # bumped on cancel to ignore late callbacks
+        self.row_pair_state = None
+        self.btn_pair = None
+        self.btn_cancel_pair = None
+        self.box_qr = None
+        self.picture_qr = None
         self._pref = None          # open preferences dialog/window (toasts)
         self.meter = None          # input level bar (Monitoring row suffix)
         self._meter_value = 0.0    # last level reported by the service
@@ -431,19 +448,58 @@ class MicSourceApp(Adw.Application):
             "Select", self.on_select_device)
         page.append(device_group)
 
-        # ---- wireless debugging (collapsed until needed) ------------------
+        # ---- connection (state-driven; QR first, manual as fallback) ------
+        conn_group = Adw.PreferencesGroup(title="Connection")
+        self.row_pair_state = Adw.ActionRow(title="Wi-Fi",
+                                            subtitle="Not connected")
+        self.row_pair_state.add_css_class("property")
+        conn_group.add(self.row_pair_state)
+
+        # Primary action: one clear next step. Starts the QR pairing flow.
+        self.btn_pair = Gtk.Button(label="Connect Phone",
+                                   valign=Gtk.Align.CENTER)
+        self.btn_pair.add_css_class("suggested-action")
+        self.btn_pair.connect("clicked", self.on_wireless_pair_qr)
+        conn_group.add(self.btn_pair)
+
+        # QR + instructions, revealed only while pairing (progressive
+        # disclosure). The QR is rendered in memory; never written to disk.
+        self.box_qr = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.box_qr.set_margin_top(8)
+        self.box_qr.set_margin_bottom(8)
+        self.box_qr.set_visible(False)
+        self.picture_qr = Gtk.Picture()
+        self.picture_qr.set_can_shrink(True)
+        self.picture_qr.set_size_request(240, 240)
+        self.picture_qr.set_halign(Gtk.Align.CENTER)
+        self.box_qr.append(self.picture_qr)
+        qr_hint = Gtk.Label(
+            label=("On the phone open Settings > Developer options > "
+                   "Wireless debugging > Pair device with QR code, then "
+                   "scan this code (same Wi-Fi network)."),
+            wrap=True, justify=Gtk.Justification.CENTER)
+        qr_hint.add_css_class("dim-label")
+        self.box_qr.append(qr_hint)
+        self.btn_cancel_pair = Gtk.Button(label="Cancel",
+                                          valign=Gtk.Align.CENTER)
+        self.btn_cancel_pair.connect("clicked", self.on_wireless_cancel)
+        self.box_qr.append(self.btn_cancel_pair)
+        conn_group.add(self.box_qr)
+        page.append(conn_group)
+
+        # ---- manual setup (secondary fallback; hidden behind an expander) --
         if hasattr(Adw, "ExpanderRow"):
-            wireless_group = Adw.PreferencesGroup()
-            self.wireless_expander = Adw.ExpanderRow(
-                title="Wireless debugging",
-                subtitle="Pair and connect over Wi-Fi (Android 11+)")
-            wireless_group.add(self.wireless_expander)
-            wireless_container = self.wireless_expander
+            manual_group = Adw.PreferencesGroup()
+            self.manual_expander = Adw.ExpanderRow(
+                title="Manual setup",
+                subtitle="Enter the pairing/connection address by hand")
+            manual_group.add(self.manual_expander)
+            manual_container = self.manual_expander
         else:  # libadwaita < 1.4
-            wireless_group = Adw.PreferencesGroup(
-                title="Wireless debugging",
-                description="Pair and connect over Wi-Fi (Android 11+)")
-            wireless_container = wireless_group
+            manual_group = Adw.PreferencesGroup(
+                title="Manual setup",
+                description="Enter the pairing/connection address by hand")
+            manual_container = manual_group
 
         def _add_row(container, row):
             if hasattr(container, "add_row"):
@@ -455,7 +511,7 @@ class MicSourceApp(Adw.Application):
         self.entry_pair_address.set_hexpand(True)
         pair_address_row = Adw.ActionRow(title="Pairing address")
         pair_address_row.add_suffix(self.entry_pair_address)
-        _add_row(wireless_container, pair_address_row)
+        _add_row(manual_container, pair_address_row)
 
         self.entry_pair_code = Gtk.Entry(placeholder_text="Six-digit temporary code")
         self.entry_pair_code.set_visibility(False)
@@ -463,10 +519,10 @@ class MicSourceApp(Adw.Application):
         self.entry_pair_code.set_max_length(6)
         code_row = Adw.ActionRow(title="Pairing code")
         code_row.add_suffix(self.entry_pair_code)
-        _add_row(wireless_container, code_row)
+        _add_row(manual_container, code_row)
 
         self._action_row_button(
-            wireless_container, "Pair phone",
+            manual_container, "Pair phone",
             "Use the pairing port and temporary code shown by Android",
             "Pair", self.on_wireless_pair)
 
@@ -474,21 +530,21 @@ class MicSourceApp(Adw.Application):
         self.entry_connect_address.set_hexpand(True)
         connect_address_row = Adw.ActionRow(title="Connection address")
         connect_address_row.add_suffix(self.entry_connect_address)
-        _add_row(wireless_container, connect_address_row)
+        _add_row(manual_container, connect_address_row)
 
         self._action_row_button(
-            wireless_container, "Connect phone",
+            manual_container, "Connect phone",
             "Connect and create MicSource's audio socket forward",
             "Connect", self.on_wireless_connect)
         self._action_row_button(
-            wireless_container, "Find Wi-Fi devices",
+            manual_container, "Find Wi-Fi devices",
             "Optional ADB mDNS discovery; manual address entry also works",
             "Discover", self.on_wireless_discover)
         self._action_row_button(
-            wireless_container, "Disconnect Wi-Fi device",
+            manual_container, "Disconnect Wi-Fi device",
             "Disconnect the entered address",
             "Disconnect", self.on_wireless_disconnect)
-        page.append(wireless_group)
+        page.append(manual_group)
 
         # ---- Android app distribution (GitHub Releases) -------------------
         app_group = Adw.PreferencesGroup(title="Android App")
@@ -529,6 +585,13 @@ class MicSourceApp(Adw.Application):
     def _action_stop(self, _action, _param):
         self._stop_monitor()
         self._release()
+        GLib.idle_add(self._maybe_quit)
+
+    def _maybe_quit(self):
+        """Leave no headless process behind after Stop from the CLI/extension."""
+        if self.window is None or not self.window.get_visible():
+            self.quit()
+        return False
 
     def _action_show(self, _action, _param):
         self.activate()
@@ -959,6 +1022,18 @@ class MicSourceApp(Adw.Application):
             else:
                 mon = "off"
             self.row_monitor.set_subtitle(mon)
+
+            # Reflect a live connection in the connection row when the pairing
+            # flow is idle (e.g. after an app restart or a USB connection).
+            if (self.row_pair_state is not None
+                    and self._pair_state == PairingState.IDLE):
+                if connected:
+                    self.row_pair_state.set_subtitle(
+                        "Connected" + (f" — {device_name_str}"
+                                       if device_name_str else ""))
+                else:
+                    self.row_pair_state.set_subtitle(
+                        self._PAIR_SUBTITLES[PairingState.IDLE])
 
             self._service_active = service == "active"
             if not self._service_busy:
@@ -1506,6 +1581,7 @@ class MicSourceApp(Adw.Application):
                 self._hold()
             else:
                 self._release()
+                GLib.idle_add(self._maybe_quit)
         if self.window and self.window.get_mapped():
             self._refresh()
         self.log_line(f"service {verb}: {'ok' if ok else 'FAILED'}"
@@ -1532,12 +1608,17 @@ class MicSourceApp(Adw.Application):
                     "Could not open the browser",
                     f"Download the APK from:\n{RELEASES_URL}\n\n({exc})")
 
-    def _run_cli_async(self, args, callback, *, input_text=None, timeout=20):
+    def _run_cli_async(self, args, callback, *, input_text=None, timeout=20,
+                       extra_env=None):
         def worker():
+            env = None
+            if extra_env:
+                env = os.environ.copy()
+                env.update({k: v for k, v in extra_env.items() if v is not None})
             try:
                 proc = subprocess.run(
                     ["bash", CLI_PATH, *args], input=input_text,
-                    capture_output=True, text=True, timeout=timeout)
+                    capture_output=True, text=True, timeout=timeout, env=env)
                 output = ((proc.stdout or "") + (proc.stderr or "")).strip()
                 code = proc.returncode
             except FileNotFoundError:
@@ -1593,6 +1674,115 @@ class MicSourceApp(Adw.Application):
             self._notify("MicSource device selected",
                          f"Now using {self.device_choices[self.device_dropdown.get_selected()][0]}.")
         return False
+
+    # ------------------------------------------------------------------
+    # State-driven QR connection flow (primary) + manual fallback
+    # ------------------------------------------------------------------
+    _PAIR_SUBTITLES = {
+        PairingState.IDLE: "Not connected",
+        PairingState.PAIRING: "Pairing — scan the QR code",
+        PairingState.DISCOVERING: "Pairing — waiting for the phone",
+        PairingState.CONNECTING: "Connecting…",
+        PairingState.CONNECTED: "Connected",
+        PairingState.ERROR: "Pairing failed",
+        PairingState.CANCELLED: "Pairing cancelled",
+    }
+
+    def _set_pair_state(self, state):
+        """Move the connection flow to ``state`` and repaint the controls.
+
+        The CLI owns the intermediate pair/discover/connect steps, so the GUI
+        only paints the coarse state (idle/pairing/connected/error).
+        """
+        self._pair_state = state
+        if self.row_pair_state is not None:
+            self.row_pair_state.set_subtitle(
+                self._PAIR_SUBTITLES.get(state, state.value))
+        active = state in (PairingState.PAIRING, PairingState.DISCOVERING,
+                           PairingState.CONNECTING)
+        if self.box_qr is not None:
+            self.box_qr.set_visible(state == PairingState.PAIRING)
+        if self.btn_pair is not None:
+            self.btn_pair.set_sensitive(not active)
+        return False
+
+    def _render_qr(self, payload):
+        """Render ``payload`` into the in-window QR picture (in memory)."""
+        try:
+            import segno
+            buf = io.BytesIO()
+            segno.make(payload).save(buf, kind="png", scale=4, border=2)
+            data = buf.getvalue()
+        except Exception as exc:  # segno missing or render failure
+            _log(f"QR render failed: {exc}")
+            return False
+        stream = Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data))
+        pixbuf = GdkPixbuf.Pixbuf.new_from_stream(stream, None)
+        if pixbuf is None:
+            return False
+        self.picture_qr.set_pixbuf(pixbuf)
+        return True
+
+    def on_wireless_pair_qr(self, _btn):
+        if self._pair_state in (PairingState.PAIRING, PairingState.DISCOVERING,
+                                PairingState.CONNECTING):
+            return
+        material = make_pairing_material()
+        self._pair_gen += 1
+        gen = self._pair_gen
+        if not self._render_qr(material.payload):
+            self._error_dialog(
+                "QR unavailable",
+                "Could not render the pairing QR. Use Manual setup to pair "
+                "with the six-digit code instead.")
+            self._set_pair_state(PairingState.IDLE)
+            return
+        self._set_pair_state(PairingState.PAIRING)
+        self.log_line("wireless-pair-qr: showing pairing QR…")
+        # The CLI uses the same service name/password (via env) so the QR it
+        # would print matches the one shown here; the secret stays in memory.
+        self._run_cli_async(
+            ["wireless-pair-qr"],
+            lambda code, out: self._wireless_qr_done(gen, code, out),
+            timeout=90,
+            extra_env={"MICSOURCE_PAIR_SERVICE_NAME": material.service_name,
+                       "MICSOURCE_PAIR_PASSWORD": material.password})
+
+    def _wireless_qr_done(self, gen, code, output):
+        if gen != self._pair_gen:
+            return False  # cancelled or superseded by a newer attempt
+        self.log_line(output or ("Wireless pairing complete."
+                                 if code == 0 else "Wireless pairing failed."))
+        if code == 0:
+            _load_config()
+            self.on_refresh_devices(None)
+            self._refresh()
+            if ("Wireless debugging is connected" in output
+                    or "Selected device" in output):
+                self._set_pair_state(PairingState.CONNECTED)
+                self._notify("Phone connected over Wi-Fi",
+                             "Audio socket forwarding is active.")
+            elif "Manual fallback" in output:
+                self._set_pair_state(PairingState.IDLE)
+                self._notify("No phone found",
+                             "Use Manual setup to enter the address, or scan "
+                             "again.")
+            else:
+                self._set_pair_state(PairingState.DISCOVERING)
+                self._notify("Phone paired",
+                             "Keep Wireless debugging on, then use Discover "
+                             "and Connect.")
+        else:
+            self._set_pair_state(PairingState.ERROR)
+            self._error_dialog(
+                "Wireless pairing failed",
+                output or "Check the network and that the QR is current.")
+        return False
+
+    def on_wireless_cancel(self, _btn):
+        self._pair_gen += 1  # invalidate any in-flight pairing callback
+        self._set_pair_state(PairingState.CANCELLED)
+        self.log_line("wireless-pair-qr: cancelled")
 
     def on_wireless_pair(self, _btn):
         endpoint = self.entry_pair_address.get_text().strip()
