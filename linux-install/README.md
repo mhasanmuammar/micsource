@@ -102,6 +102,7 @@ micsource install-apk    # (re)install the staged APK + set up the forward
 micsource devices        # list USB and Wi-Fi devices
 micsource device-select SERIAL   # choose which phone MicSource uses ('none' clears)
 micsource wireless-pair IP:PORT  # pair via Wireless debugging (masked code prompt)
+micsource wireless-pair-qr         # show a QR to scan from Android Settings (easiest)
 micsource wireless-connect IP:PORT    # connect to the separate Wi-Fi endpoint
 micsource wireless-disconnect [IP:PORT] # drop a Wi-Fi connection
 micsource wireless-discover      # show paired Wi-Fi devices found by ADB mDNS
@@ -118,20 +119,25 @@ that this directory is missing from PATH.
 Instead of a USB cable, an Android 11+ phone can connect over your local
 network (phone and PC on the same Wi-Fi network):
 
-1. On the phone: **Developer options → Wireless debugging** → **Pair device
-   with pairing code**; note the six-digit code and the `Pairing IP:port`.
-2. On the PC: `micsource wireless-pair IP:PORT` (prompts for the code with
-   hidden input; it is passed to adb over stdin and never stored).
+1. **Easiest (QR):** on the PC run `micsource wireless-pair-qr` (or click
+   **Connect Phone** in the control window) and scan the QR code from the
+   phone's **Developer options → Wireless debugging → Pair device with QR
+   code**. MicSource pairs, connects, and sets up the forward automatically.
+2. **Or pair with a code:** on the phone use **Wireless debugging → Pair
+   device with pairing code**; note the six-digit code and the `Pairing
+   IP:port`, then run `micsource wireless-pair IP:PORT` (hidden input; passed
+   to adb over stdin and never stored).
 3. Note the separate `Connect IP:port` shown on the phone, then run
    `micsource wireless-connect IP:PORT` — the audio socket forward and the
    selected device are restored automatically.
 
-The same flows live in the control window (**Connected devices** group:
-Refresh devices / Pair / Connect / Discover / Disconnect). Use
-`micsource devices` and `micsource device-select SERIAL` to pick between
-multiple phones; the choice persists in `config.ini`. USB debugging remains
-fully supported alongside Wi-Fi. Full steps and troubleshooting:
-`docs/USER.md`.
+The same flows live in the control window: the **Connection** group has a
+**Connect Phone** QR button plus a **Manual setup** expander (Pair / Connect /
+Discover / Disconnect), and the **Device** group has Refresh devices / Use
+selected device. Use `micsource devices` and `micsource device-select SERIAL`
+to pick between multiple phones; the choice persists in `config.ini`. USB
+debugging remains fully supported alongside Wi-Fi. Full steps and
+troubleshooting: `docs/USER.md`.
 
 ## Usage
 

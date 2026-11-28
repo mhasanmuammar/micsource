@@ -9,7 +9,7 @@ Everything host-side is named **micsource** / **MicSource**:
 
 - Application ID: `micsource`
 - Dirs: `~/.config/micsource`, `~/.local/share/micsource`
-- Scripts: `micsource-app.py`, `micsource-tray.py`, `micsource-monitor.py`, `micsource_adb.py`, `micsource-gui` (installed from `linux-install/assets/`)
+- Scripts: `micsource-app.py`, `micsource-tray.py`, `micsource-monitor.py`, `micsource_adb.py`, `micsource_pairing.py`, `micsource-gui` (installed from `linux-install/assets/`)
 - Desktop file: `micsource.desktop`, desktop name "MicSource"
 - systemd unit: `micsource.service`
 - CLI: `~/.local/share/micsource/micsource`, symlinked to `~/.local/bin/micsource`
@@ -46,6 +46,8 @@ linux-install/
 │   ├── test_install_sandbox.sh  # sandboxed install/uninstall tests (24 cases)
 │   ├── test_adb_routing.py      # isolated ADB server-port routing (unittest)
 │   ├── test_wireless_cli.py     # wireless pair/connect/discover (stubbed adb)
+│   ├── test_pairing.py          # QR payload contract + state machine
+│   ├── test_pairing_cli.py      # wireless-pair-qr workflow (stubbed adb)
 │   └── test_tray_model.py       # tray menu/status model (unittest)
 ├── README.md           # installation / usage / uninstallation guide
 └── docs/
@@ -169,8 +171,9 @@ download. Scratch dirs are `mktemp -d` under the data dir, tracked in
 
 1. `step_assets` — copies the payload files (`micsource`,
    `micsource-gui`, `micsource-build`, `micsource-apk-verify`, `micsource-app.py`,
-   `micsource-tray.py`, `micsource-monitor.py`, `micsource_adb.py`) from `assets/` into
-   `~/.local/share/micsource/`, then `chmod 755`s the entry points. A
+   `micsource-tray.py`, `micsource-monitor.py`, `micsource_adb.py`,
+   `micsource_pairing.py`) plus the vendored `segno/` QR package from `assets/`
+   into `~/.local/share/micsource/`, then `chmod 755`s the entry points. A
    missing or unreadable asset fails the step loudly. Also writes
    `${DATA_DIR}/project.path` (the checkout root) for `micsource-build`.
    `assets/gnome/` is deliberately not copied here (step 11).
@@ -564,9 +567,9 @@ Copied from `linux-install/assets/micsource` into the data dir and symlinked to
 
 Commands: `start`, `stop`, `status`, `run`, `tray`, `window`, `build-apk`,
 `install-apk`, `devices`, `device-select SERIAL`, `wireless-pair IP:PORT`,
-`wireless-connect IP:PORT`, `wireless-disconnect [IP:PORT]`,
-`wireless-discover`, `config`, `help` (unknown commands exit 2 with usage
-on stderr).
+`wireless-pair-qr`, `wireless-connect IP:PORT`,
+`wireless-disconnect [IP:PORT]`, `wireless-discover`, `config`, `help`
+(unknown commands exit 2 with usage on stderr).
 
 - Defines its own `info`/`warn`/`err`/`ask`/`confirm` helpers (see the fixed
   bugs below) — `micsource stop`'s SIGKILL path and `install-apk`'s
@@ -602,9 +605,24 @@ on stderr).
   serial when it matches the endpoint, removes the forward, and restarts an
   active monitor so audio tears down cleanly. `wireless-discover` prints
   `adb mdns services` (already-paired devices; manual entry always works).
-- The control window (`micsource-app.py`) exposes the same flows as GUI
-  rows: **Refresh devices**, **Pair** (address + hidden code field),
-  **Connect**, **Discover**, **Disconnect** — all shelling out to this CLI.
+- `wireless-pair-qr` generates a single-use `WIFI:T:ADB;S:studio-<random>;P:…;;`
+  payload (via `micsource_pairing.py`), renders it as a terminal QR (vendored
+  `segno`), then polls `adb mdns services` for the phone's
+  `_adb-tls-pairing._tcp` instance matching the generated service name, pipes
+  the password to `adb pair` on **stdin** (never argv/logs), and connects the
+  separate `_adb-tls-connect._tcp` endpoint. If no pairing service appears it
+  prints the manual `wireless-pair`/`wireless-connect` fallback and exits 0; a
+  failed pair leaves any existing serial/forward untouched. `MICSOURCE_PAIR_SERVICE_NAME`/`MICSOURCE_PAIR_PASSWORD` env vars let the GUI reuse the same
+  material it rendered (test-only determinism hooks; unset in production).
+- The control window (`micsource-app.py`) is a **state-driven connection
+  flow**: a primary **Connect Phone** button renders the pairing QR in-window
+  (segno → GdkPixbuf → `Gtk.Picture`, memory only) and drives
+  `wireless-pair-qr`; the connection row advances idle → pairing → connected /
+  error with a **Cancel** control. **Manual setup** is a secondary expander with
+  the **Pair** (address + hidden code), **Connect**, **Discover**, and
+  **Disconnect** rows; **Refresh devices** / **Use selected device** live in the
+  Device group. All rows shell out to this CLI (the QR flow passes the secret
+  via `extra_env`).
 
 ## Monitor service (`micsource-monitor.py`)
 

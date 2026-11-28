@@ -40,6 +40,7 @@ __all__ = [
     "PairingState",
     "PairingMaterial",
     "ALLOWED_TRANSITIONS",
+    "PAIRING_STATE_LABELS",
     "can_transition",
     "generate_service_name",
     "generate_password",
@@ -106,6 +107,19 @@ ALLOWED_TRANSITIONS = {
 def can_transition(current: PairingState, target: PairingState) -> bool:
     """Return True when moving from ``current`` to ``target`` is permitted."""
     return target in ALLOWED_TRANSITIONS.get(current, set())
+
+
+# Human-facing label per state, kept here (not in the GTK layer) so the
+# state-to-text mapping is unit-testable without a display.
+PAIRING_STATE_LABELS = {
+    PairingState.IDLE: "Not connected",
+    PairingState.PAIRING: "Pairing — scan the QR code",
+    PairingState.DISCOVERING: "Pairing — waiting for the phone",
+    PairingState.CONNECTING: "Connecting…",
+    PairingState.CONNECTED: "Connected",
+    PairingState.ERROR: "Pairing failed",
+    PairingState.CANCELLED: "Pairing cancelled",
+}
 
 
 def _random_chars(alphabet: str, length: int) -> str:

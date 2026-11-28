@@ -42,7 +42,10 @@ class PairingQrCliTests(unittest.TestCase):
 set -eu
 printf 'ARGS=%s\\n' "$*"
 case " $* " in
-  *' pair '*) cat >"$PAIR_INPUT_LOG"; echo 'Successfully paired';;
+  *' pair '*)
+    cat >"$PAIR_INPUT_LOG"
+    if [ -n "${PAIR_FAIL:-}" ]; then echo 'pairing failed' >&2; exit 1; fi
+    echo 'Successfully paired';;
   *' devices -l '*) printf 'List of devices attached\\n192.168.1.20:38000 device product:test model:Phone\\n';;
   *' connect '*) echo 'connected to 192.168.1.20:38000';;
   *' mdns services '*)
@@ -100,6 +103,21 @@ esac
         # No pairing attempt was made.
         self.assertFalse(self.pair_input.exists())
         self.assertNotIn(" pair ", result.stdout)
+
+    def test_failed_pair_leaves_existing_connection_usable(self):
+        # A previously connected serial must survive a failed QR pairing.
+        (self.config_dir / "config.ini").write_text(
+            f"[adb]\nadb_path = {self.stub}\nserver_port = 5042\n"
+            "\n[device]\nserial = 192.168.1.20:38000\n")
+        result = self.run_cli("wireless-pair-qr",
+                              extra_env={"PAIR_FAIL": "1"})
+        self.assertNotEqual(result.returncode, 0)
+        # The password still reached adb pair on stdin, never argv.
+        self.assertEqual(self.pair_input.read_text(), PASSWORD + "\n")
+        self.assertNotIn(PASSWORD, result.stdout + result.stderr)
+        # The existing serial is untouched (no disconnect/clear on failure).
+        config = (self.config_dir / "config.ini").read_text()
+        self.assertIn("serial = 192.168.1.20:38000", config)
 
 
 if __name__ == "__main__":

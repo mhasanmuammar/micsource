@@ -15,6 +15,7 @@ sys.path.insert(0, ASSETS)
 
 from micsource_pairing import (  # noqa: E402
     ALLOWED_TRANSITIONS,
+    PAIRING_STATE_LABELS,
     PairingMaterial,
     PairingState,
     build_payload,
@@ -106,6 +107,12 @@ class StateMachineTests(unittest.TestCase):
 
     def test_every_state_is_a_key(self):
         self.assertEqual(set(ALLOWED_TRANSITIONS), set(PairingState))
+
+    def test_every_state_has_a_label(self):
+        self.assertEqual(set(PAIRING_STATE_LABELS), set(PairingState))
+        for state, label in PAIRING_STATE_LABELS.items():
+            with self.subTest(state=state):
+                self.assertTrue(label)
 
 
 if __name__ == "__main__":

@@ -44,31 +44,43 @@ speakers.
 
 Instead of a cable, Android 11+ phones can connect over your local network.
 Requirements: **Android 11 or newer**, phone and PC on the **same Wi-Fi
-network**, and Wi-Fi enabled on the phone. Pairing is always started from
-the computer; the phone only shows the temporary addresses and code.
+network**, and Wi-Fi enabled on the phone. Pairing is started from the
+computer and approved on the phone; MicSource never enables debugging or
+approves pairing for you.
 
-1. On the phone: **Settings → Developer options → Wireless debugging** (turn
-   it on).
-2. Tap **Pair device with pairing code**. The phone shows a six-digit code
-   plus a `Pairing IP:port` (e.g. `192.168.1.20:41000`) — both are temporary
-   and change each time.
-3. On the PC, pair (the code is typed at a hidden prompt; it is never saved
+### Easiest: scan a QR code
+
+1. On the PC, open the MicSource control window and click **Connect Phone**
+   (or run `micsource wireless-pair-qr` from a terminal). A QR code appears.
+2. On the phone: **Settings → Developer options → Wireless debugging** (turn
+   it on), then **Pair device with QR code** and scan the code shown on the
+   PC.
+3. MicSource pairs, connects to the separate Wireless debugging endpoint, and
+   sets up the audio forward automatically. The connection row shows
+   **Connected**.
+
+### Alternative: pair with a code
+
+1. On the phone: **Wireless debugging → Pair device with pairing code**. Note
+   the six-digit code and the `Pairing IP:port` (e.g. `192.168.1.20:41000`) —
+   both are temporary and change each time.
+2. On the PC, pair (the code is typed at a hidden prompt; it is never saved
    to files, logs, or shell history):
 
    ```bash
    micsource wireless-pair 192.168.1.20:41000
    ```
 
-4. The Wireless debugging screen now shows a **Connect IP:port** address
+3. The Wireless debugging screen now shows a **Connect IP:port** address
    (different from the pairing port). Connect to it:
 
    ```bash
    micsource wireless-connect 192.168.1.20:38000
    ```
 
-5. That is it — the mic socket forward is re-established automatically and
-   the selected device is remembered. `micsource status` should show the
-   device online.
+Either way the mic socket forward is re-established automatically and the
+selected device is remembered. `micsource status` should show the device
+online.
 
 You can do the same from the control window: the **Connected devices** group
 has **Pair**, **Connect**, **Refresh devices**, **Discover**, and

@@ -38,6 +38,7 @@ from micsource_adb import (
     validate_server_port,
 )
 from micsource_pairing import (
+    PAIRING_STATE_LABELS,
     PairingState,
     make_pairing_material,
 )
@@ -1048,7 +1049,7 @@ class MicSourceApp(Adw.Application):
                                        if device_name_str else ""))
                 else:
                     self.row_pair_state.set_subtitle(
-                        self._PAIR_SUBTITLES[PairingState.IDLE])
+                        PAIRING_STATE_LABELS[PairingState.IDLE])
 
             self._service_active = service == "active"
             if not self._service_busy:
@@ -1693,16 +1694,6 @@ class MicSourceApp(Adw.Application):
     # ------------------------------------------------------------------
     # State-driven QR connection flow (primary) + manual fallback
     # ------------------------------------------------------------------
-    _PAIR_SUBTITLES = {
-        PairingState.IDLE: "Not connected",
-        PairingState.PAIRING: "Pairing — scan the QR code",
-        PairingState.DISCOVERING: "Pairing — waiting for the phone",
-        PairingState.CONNECTING: "Connecting…",
-        PairingState.CONNECTED: "Connected",
-        PairingState.ERROR: "Pairing failed",
-        PairingState.CANCELLED: "Pairing cancelled",
-    }
-
     def _set_pair_state(self, state):
         """Move the connection flow to ``state`` and repaint the controls.
 
@@ -1712,7 +1703,7 @@ class MicSourceApp(Adw.Application):
         self._pair_state = state
         if self.row_pair_state is not None:
             self.row_pair_state.set_subtitle(
-                self._PAIR_SUBTITLES.get(state, state.value))
+                PAIRING_STATE_LABELS.get(state, state.value))
         active = state in (PairingState.PAIRING, PairingState.DISCOVERING,
                            PairingState.CONNECTING)
         if self.box_qr is not None:
