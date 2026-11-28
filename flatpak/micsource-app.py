@@ -574,10 +574,13 @@ class MicSourceApp(Adw.Application):
         # libadwaita versions without Adw.Breakpoint; a failure never blocks
         # the window (the clamp + scroll already handle narrow widths).
         try:
-            if hasattr(Adw, "Breakpoint") and hasattr(Adw, "BreakpointCondition"):
+            if (hasattr(Adw, "Breakpoint")
+                    and hasattr(Adw, "BreakpointCondition")
+                    and hasattr(Adw, "BreakpointConditionLengthType")):
                 narrow = Adw.Breakpoint.new(
                     Adw.BreakpointCondition.new_length(
-                        Adw.LengthUnit.PX, 400, Adw.LengthCondition.MAX))
+                        Adw.LengthUnit.PX, 400,
+                        Adw.BreakpointConditionLengthType.MAX_WIDTH))
                 narrow.add_setter(self.picture_qr, "width-request", 200)
                 narrow.add_setter(self.picture_qr, "height-request", 200)
                 self.window.add_breakpoint(narrow)
