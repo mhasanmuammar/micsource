@@ -310,7 +310,11 @@ discover_connect_endpoint() {
         output="$(adb_run_all mdns services 2>/dev/null || true)"
         while IFS= read -r line; do
             [[ "${line}" == *"_adb-tls-connect._tcp"* ]] || continue
-            endpoint="${line##*$'\t'}"
+            if [[ "${line}" == *$'\t'* ]]; then
+                endpoint="${line##*$'\t'}"
+            else
+                endpoint="$(awk '{print $NF}' <<<"${line}")"
+            fi
             endpoint="${endpoint%%[[:space:]]*}"
             if [[ -n "${want_host}" && "${endpoint}" != "${want_host}":* ]]; then
                 continue
@@ -331,7 +335,7 @@ wireless_connect() {
     adb_run_all connect "${endpoint}" || return
     select_device "${endpoint}"
     adb_run_all forward --remove "localabstract:${HOST_SOCKET}" >/dev/null 2>&1 || true
-    if ! adb_run_all forward "localabstract:${HOST_SOCKET}" "localabstract:${DEVICE_SOCKET}"; then
+    if ! adb_run_all -s "${endpoint}" forward "localabstract:${HOST_SOCKET}" "localabstract:${DEVICE_SOCKET}"; then
         warn "Wireless ADB connected; the running monitor will retry the audio forward."
     fi
 }

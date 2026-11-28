@@ -29,6 +29,7 @@ def load_monitor():
 class FakeProc:
     def __init__(self, alive=True):
         self._alive = alive
+        self.pid = 12345
 
     def poll(self):
         return None if self._alive else 1
