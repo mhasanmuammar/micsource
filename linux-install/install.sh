@@ -215,7 +215,7 @@ step_sanity() {
 step_assets() {
     local f failed=0
     for f in micsource micsource-gui paths.py micsource-app.py micsource-tray.py \
-        micsource-monitor.py micsource_adb.py; do
+        micsource-monitor.py micsource_adb.py micsource_pairing.py; do
         if [[ ! -f "${INSTALL_DIR}/assets/${f}" ]]; then
             err "Missing installer asset: ${INSTALL_DIR}/assets/${f}"
             failed=1

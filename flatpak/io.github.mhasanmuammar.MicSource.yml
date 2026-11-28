@@ -35,6 +35,7 @@ modules:
       - install -Dm644 micsource-tray.py /app/lib/micsource/micsource-tray.py
       - install -Dm644 micsource-monitor.py /app/lib/micsource/micsource-monitor.py
       - install -Dm644 micsource_adb.py /app/lib/micsource/micsource_adb.py
+      - install -Dm644 micsource_pairing.py /app/lib/micsource/micsource_pairing.py
       - install -Dm644 paths.py /app/lib/micsource/paths.py
       - mkdir -p /app/lib/micsource
       - mkdir -p /app/share/micsource/gnome
