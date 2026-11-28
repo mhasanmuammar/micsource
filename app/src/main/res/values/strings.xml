@@ -19,7 +19,7 @@
     <string name="state_streaming">Microphone audio is streaming to your computer.</string>
     <string name="state_error">MicSource hit a startup or recording error. Stop and try again.</string>
     <string name="wireless_title">Connect your computer</string>
-    <string name="wireless_help_supported">For Wi-Fi, connect both devices to the same network. On your phone, open Developer options → Wireless debugging and choose Pair device with pairing code. Enter the temporary pairing address and code on your computer, then connect using the separate address shown on the phone. Pairing is started from the computer; MicSource does not store the code. USB debugging also works.</string>
+    <string name="wireless_help_supported">For Wi-Fi, connect both devices to the same network. On your computer, choose Connect Phone in MicSource and scan the QR code it shows: on this phone open Developer options → Wireless debugging → Pair device with QR code. To pair with a code instead, choose Pair device with pairing code, then enter the temporary address and code on your computer. Pairing is started on the computer and approved on this phone; MicSource does not enable debugging or approve pairing for you. USB debugging also works.</string>
     <string name="wireless_help_usb">Wireless debugging pairing is available on Android 11 and newer. Connect this phone to your computer with USB and enable USB debugging in Developer options.</string>
     <string name="action_developer_options">Open Developer options</string>
 </resources>

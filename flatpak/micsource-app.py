@@ -568,6 +568,21 @@ class MicSourceApp(Adw.Application):
         viewer.set_content(page_scroll)
         self.window.set_content(viewer)
 
+        # Adaptive layout: at narrow widths (tiling / split-screen) shrink the
+        # QR so the single clamped column stays readable. Guarded for
+        # libadwaita versions without Adw.Breakpoint; a failure never blocks
+        # the window (the clamp + scroll already handle narrow widths).
+        try:
+            if hasattr(Adw, "Breakpoint") and hasattr(Adw, "BreakpointCondition"):
+                narrow = Adw.Breakpoint.new(
+                    Adw.BreakpointCondition.new_length(
+                        Adw.LengthUnit.PX, 400, Adw.LengthCondition.MAX))
+                narrow.add_setter(self.picture_qr, "width-request", 200)
+                narrow.add_setter(self.picture_qr, "height-request", 200)
+                self.window.add_breakpoint(narrow)
+        except Exception as exc:  # pragma: no cover - defensive
+            _log(f"breakpoint setup skipped: {exc}")
+
         self.window.connect("close-request", self._on_close_request)
         self._meter_on = True
         threading.Thread(target=self._meter_loop, daemon=True).start()
