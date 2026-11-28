@@ -1,6 +1,11 @@
 # GNOME-Adaptive MicSource UI and QR Pairing Plan
 
-**Status:** Proposed; requested 2026-11-29.
+**Status:** Implemented (2026-11-29) in five commits — QR contract helper,
+`wireless-pair-qr` workflow, state-driven connection window, adaptive layout +
+Android guidance, tests + docs. On-device interoperability validation and the
+visual/keyboard/high-contrast window checks remain **manual** (no unpaired
+device or display was available in the implementation environment); the
+code-level contract is pinned by `test_pairing.py` and `test_pairing_cli.py`.
 
 ## Goal and scope
 
