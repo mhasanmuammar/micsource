@@ -236,6 +236,14 @@ step_assets() {
         err "Failed to make the payload files executable in ${DATA_DIR}"
         return 1
     }
+    # The QR pairing helper imports the vendored, pure-Python 'segno' package.
+    if [[ -d "${INSTALL_DIR}/assets/segno" ]]; then
+        rm -rf "${DATA_DIR}/segno"
+        if ! cp -r "${INSTALL_DIR}/assets/segno" "${DATA_DIR}/segno"; then
+            err "Failed to install the vendored 'segno' package in ${DATA_DIR}"
+            return 1
+        fi
+    fi
     ok "Payload files installed: ${DATA_DIR}"
 }
 

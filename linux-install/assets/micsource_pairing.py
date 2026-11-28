@@ -30,6 +30,7 @@ CLI pipes the password to ``adb pair`` on stdin (never argv, config, or logs).
 from __future__ import annotations
 
 import enum
+import io
 import secrets
 import string
 from dataclasses import dataclass
@@ -45,6 +46,9 @@ __all__ = [
     "build_payload",
     "parse_payload",
     "make_pairing_material",
+    "qr_matrix",
+    "qr_ascii",
+    "qr_png_bytes",
 ]
 
 # The instance-name prefix Android Studio uses; the phone accepts any instance
@@ -186,12 +190,47 @@ class PairingMaterial:
     __str__ = __repr__
 
 
-def make_pairing_material() -> PairingMaterial:
-    """Generate a fresh :class:`PairingMaterial` (service name + password)."""
-    service_name = generate_service_name()
-    password = generate_password()
+def make_pairing_material(
+    service_name: str | None = None, password: str | None = None
+) -> PairingMaterial:
+    """Generate a fresh :class:`PairingMaterial` (service name + password).
+
+    ``service_name``/``password`` may be supplied to make the flow deterministic
+    in tests; production callers leave them unset so ``secrets`` decides.
+    """
+    service_name = service_name or generate_service_name()
+    password = password if password is not None else generate_password()
     return PairingMaterial(
         service_name=service_name,
         password=password,
         payload=build_payload(service_name, password),
     )
+
+
+def _require_segno():
+    try:
+        import segno  # vendored, pure-Python; optional at import time
+    except Exception as exc:  # pragma: no cover - only if vendoring is broken
+        raise RuntimeError(
+            "QR rendering requires the vendored 'segno' package"
+        ) from exc
+    return segno
+
+
+def qr_matrix(payload: str):
+    """Return the QR module matrix (tuple of rows of bools) for ``payload``."""
+    return _require_segno().make(payload).matrix
+
+
+def qr_ascii(payload: str, compact: bool = True) -> str:
+    """Render ``payload`` as an ASCII QR code suitable for a terminal."""
+    buf = io.StringIO()
+    _require_segno().make(payload).terminal(out=buf, compact=compact)
+    return buf.getvalue()
+
+
+def qr_png_bytes(payload: str, scale: int = 8) -> bytes:
+    """Render ``payload`` as PNG bytes (in memory; never written to disk)."""
+    buf = io.BytesIO()
+    _require_segno().make(payload).save(buf, kind="png", scale=scale)
+    return buf.getvalue()

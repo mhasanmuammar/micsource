@@ -77,6 +77,7 @@ Commands:
   devices      List USB and wireless ADB devices
   device-select SERIAL  Select the device used by MicSource ('none' clears it)
   wireless-pair IP:PORT Pair using the phone's temporary pairing endpoint
+  wireless-pair-qr  Pair by showing a QR code to scan from Android Settings
   wireless-connect IP:PORT Connect using its separate Wireless debugging endpoint
   wireless-disconnect [IP:PORT] Disconnect a wireless device
   wireless-discover  Show paired Wi-Fi devices found by ADB mDNS
@@ -301,6 +302,111 @@ wireless_pair() {
         warn "Paired, but no _adb-tls-connect service was discovered yet."
         warn "Keep Wireless debugging on, then run: micsource wireless-discover"
     fi
+}
+
+wireless_pair_qr() {
+    # Generate a single-use pairing QR, show it, then pair and connect. The
+    # password is generated in memory and piped to `adb pair` on stdin; it is
+    # never placed in argv, config, logs, or the QR's textual form.
+    local material service_name password endpoint pair_host connect_endpoint
+    if ! material="$(python3 - "${DATA_DIR}" "/app/lib/micsource" <<'PY'
+import os
+import sys
+
+# The helper lives beside the other payloads: the data dir on a host install,
+# /app/lib/micsource inside the Flatpak. Search both.
+for _p in sys.argv[1:]:
+    if _p and _p not in sys.path:
+        sys.path.insert(0, _p)
+from micsource_pairing import make_pairing_material, qr_ascii
+
+# Testability hooks (unset in production): allow a deterministic service name
+# and password so the CLI workflow can be exercised against a stubbed adb.
+service = os.environ.get("MICSOURCE_PAIR_SERVICE_NAME") or None
+password = os.environ.get("MICSOURCE_PAIR_PASSWORD") or None
+material = make_pairing_material(service_name=service, password=password)
+
+print("On the phone open: Settings > Developer options > "
+      "Wireless debugging > Pair device with QR code", file=sys.stderr)
+print("and scan this code (same Wi-Fi network):", file=sys.stderr)
+print(qr_ascii(material.payload), file=sys.stderr)
+print("Waiting for the phone to advertise its pairing service…",
+      file=sys.stderr)
+# stdout carries only the two values bash needs; the password stays off argv.
+print(material.service_name)
+print(material.password)
+PY
+)"; then
+        err "Could not generate the pairing QR (is the vendored 'segno' available?)."
+        return 1
+    fi
+    service_name="$(printf '%s\n' "${material}" | awk 'NR==1')"
+    password="$(printf '%s\n' "${material}" | awk 'NR==2')"
+    unset material
+    if [[ -z "${service_name}" || -z "${password}" ]]; then
+        err "Pairing material was incomplete; retry."
+        unset password
+        return 1
+    fi
+
+    if ! endpoint="$(discover_pairing_endpoint "${service_name}")"; then
+        warn "No pairing service was discovered (keep Wireless debugging open)."
+        warn "Manual fallback:"
+        warn "  micsource wireless-pair <ip:port>   # enter the 6-digit code"
+        warn "  micsource wireless-connect <ip:port>"
+        unset password
+        return 0
+    fi
+
+    info "Phone is pairing at ${endpoint}…"
+    if ! printf '%s\n' "${password}" | adb_run_all pair "${endpoint}"; then
+        warn "Pairing failed; the QR may have expired. Generate a new one."
+        unset password
+        return 1
+    fi
+    unset password
+
+    pair_host="${endpoint%:*}"
+    if connect_endpoint="$(discover_connect_endpoint "${pair_host}")"; then
+        info "Paired; connecting to ${connect_endpoint}…"
+        if wireless_connect "${connect_endpoint}"; then
+            ok "Wireless debugging is connected."
+        else
+            warn "Paired, but the automatic connect failed."
+            warn "Run: micsource wireless-connect ${connect_endpoint}"
+        fi
+    else
+        warn "Paired, but no _adb-tls-connect service was discovered yet."
+        warn "Keep Wireless debugging on, then run: micsource wireless-discover"
+    fi
+}
+
+discover_pairing_endpoint() {
+    # Print the _adb-tls-pairing endpoint whose mDNS instance name matches the
+    # service name the host put in the QR. The phone only advertises this after
+    # it scans the QR, so this polls briefly (mDNS announces are async).
+    local want_name="${1:-}" max_attempts="${2:-${MICSOURCE_PAIR_ATTEMPTS:-20}}" output line endpoint attempt
+    local sleep_s="${MICSOURCE_PAIR_SLEEP:-1}"
+    [[ -n "${want_name}" ]] || return 1
+    for ((attempt = 1; attempt <= max_attempts; attempt++)); do
+        output="$(adb_run_all mdns services 2>/dev/null || true)"
+        while IFS= read -r line; do
+            [[ "${line}" == *"_adb-tls-pairing._tcp"* ]] || continue
+            [[ "${line}" == *"${want_name}"* ]] || continue
+            if [[ "${line}" == *$'\t'* ]]; then
+                endpoint="${line##*$'\t'}"
+            else
+                endpoint="$(awk '{print $NF}' <<<"${line}")"
+            fi
+            endpoint="${endpoint%%[[:space:]]*}"
+            if [[ "${endpoint}" =~ ^[0-9.]+:[0-9]+$ || "${endpoint}" =~ ^\[.+\]:[0-9]+$ ]]; then
+                printf '%s\n' "${endpoint}"
+                return 0
+            fi
+        done <<<"${output}"
+        sleep "${sleep_s}"
+    done
+    return 1
 }
 
 discover_connect_endpoint() {
@@ -538,8 +644,9 @@ tray) launch_tray ;;
 window) launch_window ;;
 devices) list_devices ;;
 device-select) select_device "${2:-}" ;;
-wireless-pair) wireless_pair "${2:-}" ;;
-wireless-connect) wireless_connect "${2:-}" ;;
+  wireless-pair) wireless_pair "${2:-}" ;;
+  wireless-pair-qr) wireless_pair_qr ;;
+  wireless-connect) wireless_connect "${2:-}" ;;
 wireless-disconnect) wireless_disconnect "${2:-}" ;;
 wireless-discover) wireless_discover ;;
 config) open_config ;;
