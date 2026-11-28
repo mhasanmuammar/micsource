@@ -620,9 +620,10 @@ Commands: `start`, `stop`, `status`, `run`, `tray`, `window`, `build-apk`,
   `wireless-pair-qr`; the connection row advances idle → pairing → connected /
   error with a **Cancel** control. **Manual setup** is a secondary expander with
   the **Pair** (address + hidden code), **Connect**, **Discover**, and
-  **Disconnect** rows; **Refresh devices** / **Use selected device** live in the
-  Device group. All rows shell out to this CLI (the QR flow passes the secret
-  via `extra_env`).
+  **Disconnect** rows; the Device group has an `Adw.ComboRow` (**Connected
+  device** — selecting a row applies it, long serials ellipsize instead of
+  widening the window) plus **Refresh devices**. All rows shell out to this CLI
+  (the QR flow passes the secret via `extra_env`).
 
 ## Monitor service (`micsource-monitor.py`)
 

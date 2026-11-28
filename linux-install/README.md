@@ -133,10 +133,11 @@ network (phone and PC on the same Wi-Fi network):
 
 The same flows live in the control window: the **Connection** group has a
 **Connect Phone** QR button plus a **Manual setup** expander (Pair / Connect /
-Discover / Disconnect), and the **Device** group has Refresh devices / Use
-selected device. Use `micsource devices` and `micsource device-select SERIAL`
-to pick between multiple phones; the choice persists in `config.ini`. USB
-debugging remains fully supported alongside Wi-Fi. Full steps and
+Discover / Disconnect), and the **Device** group has a **Connected device**
+dropdown (selecting applies it) plus Refresh devices. Use `micsource devices`
+and `micsource device-select SERIAL` to pick between multiple phones; the
+choice persists in `config.ini`. USB debugging remains fully supported
+alongside Wi-Fi. Full steps and
 troubleshooting: `docs/USER.md`.
 
 ## Usage

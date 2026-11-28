@@ -297,8 +297,9 @@ class MicSourceApp(Adw.Application):
         self.entry_pair_address = None
         self.entry_pair_code = None
         self.entry_connect_address = None
-        self.device_dropdown = None
+        self.device_combo = None
         self.device_choices = []
+        self._suppress_device_apply = False
         # State-driven connection flow (Phase 3): primary Connect action shows
         # an in-window QR while pairing; manual entry is a secondary fallback.
         self._pair_state = PairingState.IDLE
@@ -431,22 +432,22 @@ class MicSourceApp(Adw.Application):
         page.append(self.btn_service)
 
         # ---- device selection (kept separate from wireless controls) ------
+        # Adw.ComboRow, not a Gtk.DropDown in a row suffix: a DropDown's label
+        # is a long serial ("192.168.68.103:42421 — device"), so in a suffix it
+        # widened the whole window. ComboRow is the HIG "choose one from a
+        # list" row: it ellipsizes the selected value and applies on selection.
         device_group = Adw.PreferencesGroup(title="Device")
-        self.device_dropdown = Gtk.DropDown.new_from_strings(
-            ["Refresh to list connected devices"])
-        device_row = Adw.ActionRow(
-            title="Connected devices",
-            subtitle="USB and already connected Wi-Fi devices")
-        device_row.add_suffix(self.device_dropdown)
-        device_group.add(device_row)
+        self.device_combo = Adw.ComboRow(
+            title="Connected device",
+            subtitle="Refresh to list connected devices")
+        self.device_combo.set_model(Gtk.StringList.new([]))
+        self.device_combo.connect("notify::selected",
+                                  self._on_device_combo_changed)
+        device_group.add(self.device_combo)
         self._action_row_button(
             device_group, "Refresh devices",
             "List authorized, offline, and unauthorized devices",
             "Refresh", self.on_refresh_devices)
-        self._action_row_button(
-            device_group, "Use selected device",
-            "MicSource stores the selected ADB serial",
-            "Select", self.on_select_device)
         page.append(device_group)
 
         # ---- connection (state-driven; QR first, manual as fallback) ------
@@ -1659,27 +1660,49 @@ class MicSourceApp(Adw.Application):
                 choices.append((fields[0], fields[1]))
         self.device_choices = choices
         labels = [f"{serial} — {state}" for serial, state in choices]
-        if not labels:
-            labels = ["No devices found; connect USB or enable Wireless debugging"]
-        self.device_dropdown.set_model(Gtk.StringList.new(labels))
-        self.device_dropdown.set_selected(0)
-        for index, (serial, _state) in enumerate(choices):
-            if serial == SERIAL:
-                self.device_dropdown.set_selected(index)
-                break
+        # Guard the model swap so it does not auto-apply a selection.
+        self._suppress_device_apply = True
+        try:
+            self.device_combo.set_model(Gtk.StringList.new(labels))
+            if choices:
+                self.device_combo.set_subtitle(
+                    "USB and already-connected Wi-Fi devices")
+                index = 0
+                for i, (serial, _state) in enumerate(choices):
+                    if serial == SERIAL:
+                        index = i
+                        break
+                self.device_combo.set_selected(index)
+            else:
+                self.device_combo.set_subtitle(
+                    "No devices found; connect USB or enable Wireless "
+                    "debugging")
+        finally:
+            self._suppress_device_apply = False
         self.log_line(output or "No ADB devices found.")
         if code:
             self._error_dialog("Could not list devices", output or "ADB failed")
         return False
 
+    def _on_device_combo_changed(self, _row, _pspec):
+        # Selecting a row applies it (HIG: one control, no extra Apply button).
+        if self._suppress_device_apply:
+            return
+        self.on_select_device(None)
+
     def on_select_device(self, _btn):
-        index = self.device_dropdown.get_selected()
-        if index >= len(self.device_choices):
-            self._error_dialog("No device selected", "Refresh devices, then select an online authorized device.")
+        index = self.device_combo.get_selected()
+        if index < 0 or index >= len(self.device_choices):
+            self._error_dialog("No device selected",
+                               "Refresh devices, then select an online "
+                               "authorized device.")
             return
         serial, state = self.device_choices[index]
         if state != "device":
-            self._error_dialog("Device unavailable", f"{serial} is {state}. Authorize debugging on the phone and refresh.")
+            self._error_dialog(
+                "Device unavailable",
+                f"{serial} is {state}. Authorize debugging on the phone and "
+                "refresh.")
             return
         self._run_cli_async(["device-select", serial], self._device_selected)
 
@@ -1690,8 +1713,11 @@ class MicSourceApp(Adw.Application):
         else:
             _load_config()
             self._refresh()
+            index = self.device_combo.get_selected()
+            serial = (self.device_choices[index][0]
+                      if 0 <= index < len(self.device_choices) else "the device")
             self._notify("MicSource device selected",
-                         f"Now using {self.device_choices[self.device_dropdown.get_selected()][0]}.")
+                         f"Now using {serial}.")
         return False
 
     # ------------------------------------------------------------------
