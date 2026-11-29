@@ -1,6 +1,6 @@
 <resources>
-    <style name="AppTheme" parent="Theme.AppCompat.Light.NoActionBar">
-        <item name="colorAccent">#075E68</item>
+    <!-- Material 3 (Material You) theme. 1.9.0 supports minSdk 14. -->
+    <style name="AppTheme" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:fontFamily">sans</item>
     </style>
 </resources>

@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.Manifest;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -16,6 +17,7 @@ import android.media.MediaRecorder;
 import android.os.Build;
 import android.os.Binder;
 import android.os.IBinder;
+import android.service.quicksettings.TileService;
 import android.util.Log;
 
 import androidx.core.app.NotificationCompat;
@@ -39,6 +41,9 @@ public class RecordService extends Service {
     private final LocalBinder binder = new LocalBinder();
     private final StateStore store = new StateStore();
 
+    /** Last published state, readable by the Quick Settings tile. */
+    private static volatile State currentState = State.STOPPED;
+
     public enum State { STOPPED, PERMISSION_NEEDED, WAITING, STREAMING, ERROR }
 
     public interface StateListener { void onStateChanged(State state); }
@@ -49,12 +54,27 @@ public class RecordService extends Service {
 
     public State getState() { return store.get(); }
 
+    /** Last published state (for the QS tile); package-private for tests. */
+    static State currentState() { return currentState; }
+
+    static void setCurrentStateForTest(State state) { currentState = state; }
+
     public void setStateListener(StateListener listener) {
         store.setListener(listener);
     }
 
     void publishState(State next) {
         store.publish(next);
+        currentState = next;
+        requestTileUpdate();
+    }
+
+    /** Ask the QS tile to re-read state (API 24+; no-op below). */
+    private void requestTileUpdate() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            TileService.requestListeningState(
+                    this, new ComponentName(this, MicSourceTileService.class));
+        }
     }
 
     void stopAfterFailure() {

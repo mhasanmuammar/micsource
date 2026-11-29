@@ -22,4 +22,19 @@
     <string name="wireless_help_supported">For Wi-Fi, connect both devices to the same network. On your computer, choose Connect Phone in MicSource and scan the QR code it shows: on this phone open Developer options → Wireless debugging → Pair device with QR code. To pair with a code instead, choose Pair device with pairing code, then enter the temporary address and code on your computer. Pairing is started on the computer and approved on this phone; MicSource does not enable debugging or approve pairing for you. USB debugging also works.</string>
     <string name="wireless_help_usb">Wireless debugging pairing is available on Android 11 and newer. Connect this phone to your computer with USB and enable USB debugging in Developer options.</string>
     <string name="action_developer_options">Open Developer options</string>
+
+    <!-- Simplified wireless QR section -->
+    <string name="wireless_qr_title">Connect over Wi-Fi</string>
+    <string name="wireless_qr_step1">On your computer, click Connect Phone in MicSource to show a QR code.</string>
+    <string name="wireless_qr_step2">Here, open Wireless debugging and tap “Pair device with QR code”.</string>
+    <string name="wireless_qr_step3">Scan the computer’s QR code. MicSource pairs and connects automatically.</string>
+    <string name="wireless_qr_note">Pairing is approved on this phone; MicSource never enables debugging for you. USB also works.</string>
+    <string name="wireless_qr_usb_only">Wireless debugging needs Android 11 or newer. For now, connect with USB and enable USB debugging in Developer options.</string>
+    <string name="action_open_wireless_debug">Open Wireless debugging</string>
+
+    <!-- Overflow menu + tile -->
+    <string name="action_about">About MicSource</string>
+    <string name="tile_label">MicSource</string>
+    <string name="tile_active">MicSource — streaming</string>
+    <string name="tile_inactive">MicSource — stopped</string>
 </resources>

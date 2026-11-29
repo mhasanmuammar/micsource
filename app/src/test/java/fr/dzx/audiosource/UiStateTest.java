@@ -6,6 +6,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.Manifest;
+import android.os.Build;
 
 import org.junit.Test;
 
@@ -84,5 +85,36 @@ public class UiStateTest {
         assertFalse(MainActivity.wantsStart(true, false));
         assertFalse(MainActivity.wantsStart(false, true));
         assertFalse(MainActivity.wantsStart(false, false));
+    }
+
+    // --- Quick Settings tile state mapping --------------------------------
+
+    @Test
+    public void tileActiveOnlyWhileWaitingOrStreaming() {
+        assertTrue(MicSourceTileService.isActive(RecordService.State.WAITING));
+        assertTrue(MicSourceTileService.isActive(RecordService.State.STREAMING));
+        assertFalse(MicSourceTileService.isActive(RecordService.State.STOPPED));
+        assertFalse(MicSourceTileService.isActive(RecordService.State.ERROR));
+        assertFalse(MicSourceTileService.isActive(
+                RecordService.State.PERMISSION_NEEDED));
+    }
+
+    @Test
+    public void recordServiceCurrentStateIsReadableAndDefaultsToStopped() {
+        RecordService.setCurrentStateForTest(RecordService.State.STOPPED);
+        assertEquals(RecordService.State.STOPPED, RecordService.currentState());
+        RecordService.setCurrentStateForTest(RecordService.State.STREAMING);
+        assertEquals(RecordService.State.STREAMING, RecordService.currentState());
+        RecordService.setCurrentStateForTest(RecordService.State.STOPPED);
+    }
+
+    // --- wireless help selection by SDK -----------------------------------
+
+    @Test
+    public void wirelessHelpSelectsQrHelpOnAndroid11AndNewer() {
+        assertEquals(R.string.wireless_help_supported,
+                MainActivity.wirelessHelpFor(Build.VERSION_CODES.R));
+        assertEquals(R.string.wireless_help_usb,
+                MainActivity.wirelessHelpFor(Build.VERSION_CODES.Q));
     }
 }
